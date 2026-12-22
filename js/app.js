@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import { unlockAudio, unlockSpeech, tick, finalBeep, speak, keepAwake } from './audio.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.2';
 const IMG_CACHE = 'trenink-img-v1';
 
 const ui = {
@@ -315,7 +315,6 @@ function resumeCard() {
 // Úvod: velká dlaždice pro každé místo. Klepnutím se otevře plán tréninku pro to místo.
 function viewHome() {
   if (ui.homeLoc) return viewPlan();
-  const tplKey = ui.chosenTpl || ROTATION[state.nextIdx % ROTATION.length];
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
@@ -327,13 +326,10 @@ function viewHome() {
   h += resumeCard();
 
   h += `<div class="tiles">${state.locations.map((l) => {
-    const mins = estimateMin(buildPlan(state, tplKey, l.id));
     const last = state.workouts.find((w) => w.locId === l.id);
     return `<button class="tile" data-a="openLoc" data-id="${l.id}">
       <span class="tile-ic">${locIcon(l)}</span>
-      <span class="tile-go">${I.right}</span>
       <span class="tile-txt"><span class="tile-name">${esc(l.name)}</span>
-        <span class="tile-sub">${TEMPLATES[tplKey].name} · ≈ ${mins} min</span>
         ${last ? `<span class="tile-sub">Naposledy ${fmtDay(last.start)}</span>` : ''}</span>
     </button>`;
   }).join('')}</div>`;
