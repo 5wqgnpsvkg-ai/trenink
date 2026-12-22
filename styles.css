@@ -127,6 +127,24 @@ svg { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; 
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .row2 .btn { margin-top: 0; }
 
+/* úvod: velké dlaždice s místy */
+.tiles { display: grid; gap: 14px; margin-top: 16px; }
+.tile {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+  width: 100%; text-align: left; color: var(--text); padding: 20px; border-radius: 24px;
+  border: 1px solid var(--accent-line); background: linear-gradient(160deg, var(--accent-bg) 0%, var(--surface) 70%);
+  min-height: max(180px, calc((100vh - var(--safe-t) - var(--safe-b) - 212px) / 2));
+  min-height: max(180px, calc((100dvh - var(--safe-t) - var(--safe-b) - 212px) / 2));
+}
+.tile:active { transform: scale(.98); }
+.tile-ic { width: 68px; height: 68px; border-radius: 20px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.tile-ic svg { width: 38px; height: 38px; }
+.tile-go { position: absolute; top: 22px; right: 18px; color: var(--muted); }
+.tile-go svg { width: 26px; height: 26px; }
+.tile-txt, .tile-name, .tile-sub { display: block; }
+.tile-name { font-size: 36px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.1; margin-bottom: 6px; }
+.tile-sub { color: var(--muted); font-size: 15px; }
+
 .week-dots { display: flex; gap: 8px; }
 .week-dots i { width: 16px; height: 16px; border-radius: 50%; background: var(--line); }
 .week-dots i.on { background: var(--accent); }
@@ -274,9 +292,12 @@ figure.zoom img { display: block; width: 100%; border-radius: 14px; }
 .eq-hint.plus { color: var(--accent); font-weight: 650; }
 
 /* formuláře a seznamy */
-.field { display: flex; flex-direction: column; gap: 5px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field > span { font-size: 13px; color: var(--muted); font-weight: 600; }
 .inp { background: var(--surface2); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 12px; font-size: 17px; width: 100%; min-height: 48px; }
+/* Safari na iPhonu kreslí datum po svém a pole přetéká do strany. Tohle ho srovná s ostatními poli. */
+input[type="date"].inp { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; line-height: 22px; }
+input[type="date"].inp::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .switch-row:last-of-type { border-bottom: 0; }

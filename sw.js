@@ -1,5 +1,5 @@
 // Service worker: aplikace funguje i bez signálu (posilovna ve sklepě).
-const VERSION = 'trenink-0.3.5';
+const VERSION = 'trenink-0.4.0';
 const IMG_CACHE = 'trenink-img-v1'; // obrázky cviků – při aktualizaci aplikace se nemažou
 const ASSETS = [
   './',
@@ -11,10 +11,11 @@ const ASSETS = [
   './js/store.js',
   './js/engine.js',
   './js/audio.js',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
+  // ?v=2: nová světlá ikona, ať se nevezme stará z paměti prohlížeče
+  './icons/icon-180.png?v=2',
+  './icons/icon-192.png?v=2',
+  './icons/icon-512.png?v=2',
+  './icons/icon-maskable-512.png?v=2',
 ];
 
 self.addEventListener('install', (e) => {

@@ -6,11 +6,12 @@ import {
 } from './engine.js';
 import { unlockAudio, unlockSpeech, tick, finalBeep, speak, keepAwake } from './audio.js';
 
-export const APP_VERSION = '0.3.5';
+export const APP_VERSION = '0.4.0';
 const IMG_CACHE = 'trenink-img-v1';
 
 const ui = {
   tab: 'home',
+  homeLoc: null, // vybrané místo na úvodu (null = dlaždice s výběrem místa)
   view: state.active ? 'workout' : 'tabs',
   sheet: null,
   chosenTpl: null,
@@ -67,7 +68,11 @@ const I = {
   minus: svg('<path d="M5 12h14"/>'),
   trash: svg('<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>'),
   walk: svg('<circle cx="13" cy="4.5" r="1.8"/><path d="M13 8.5l-1.5 6 3 3V21M11.5 14.5L9 21M13 8.5l-3 2.5-1.5 3M13 8.5l2 3.5 3 1"/>'),
+  house: svg('<path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>'),
+  pin: svg('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
 };
+// Ikona místa na úvodní dlaždici.
+const locIcon = (l) => (l.id === 'home' ? I.house : l.id === 'gym_cz' ? I.dumbbell : I.pin);
 
 // ---------- trénink: stav ----------
 const act = () => state.active;
@@ -297,47 +302,72 @@ function planLabel(it) {
   return `${it.sets.length}× ${ex.reps[0]}–${ex.reps[1]}${ex.load === 'time' ? ' s' : ''}`;
 }
 
+// Rozdělaný trénink: na úvodu i u vybraného místa.
+function resumeCard() {
+  const a = state.active;
+  if (!a) return '';
+  const doneSets = a.items.reduce((n, it) => n + it.sets.filter((s) => s.done).length, 0);
+  return `<section class="card resume"><div class="eyebrow">Rozdělaný trénink</div>
+      <div><b>${TEMPLATES[a.tpl].name}</b> · ${esc(getLoc(state, a.locId).name)} · ${doneSets} sérií hotovo</div>
+      <div class="row2"><button class="btn primary" data-a="resume">${I.play} Pokračovat</button><button class="btn" data-a="discardActive">Zahodit</button></div></section>`;
+}
+
+// Úvod: velká dlaždice pro každé místo. Klepnutím se otevře plán tréninku pro to místo.
 function viewHome() {
-  const nextKey = ROTATION[state.nextIdx % ROTATION.length];
-  const tplKey = ui.chosenTpl || nextKey;
-  const tpl = TEMPLATES[tplKey];
-  const loc = getLoc(state, state.lastLocId);
-  const items = buildPlan(state, tplKey, loc.id);
-  const wc = weekCount(state);
-  const goal = state.settings.weeklyGoal;
+  if (ui.homeLoc) return viewPlan();
+  const tplKey = ui.chosenTpl || ROTATION[state.nextIdx % ROTATION.length];
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const last = state.workouts[0];
-  const a = state.active;
 
-  let h = `<header class="top"><h1>Trénink</h1><div class="sub">${new Date().toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' })}</div></header>`;
+  let h = `<header class="top"><h1>Kam jdeš cvičit?</h1><div class="sub">${new Date().toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' })}</div></header>`;
 
   if (ui.update) h += `<section class="card notice"><b>Je tu nová verze aplikace.</b><button class="btn primary" data-a="applyUpdate">Aktualizovat</button></section>`;
   if (isIOS && !standalone && !state.settings.installHintHidden)
     h += `<section class="card notice"><div><b>Přidej si aplikaci na plochu</b><div class="small muted">V Safari ťukni na <b>Sdílet</b> (čtverec se šipkou) → <b>Přidat na plochu</b>. Pak poběží jako normální aplikace i offline.</div></div><button class="icon-btn" data-a="hideInstall" aria-label="Skrýt">${I.x}</button></section>`;
+  h += resumeCard();
 
-  if (a) {
-    const doneSets = a.items.reduce((n, it) => n + it.sets.filter((s) => s.done).length, 0);
-    h += `<section class="card resume"><div class="eyebrow">Rozdělaný trénink</div>
-      <div><b>${TEMPLATES[a.tpl].name}</b> · ${esc(getLoc(state, a.locId).name)} · ${doneSets} sérií hotovo</div>
-      <div class="row2"><button class="btn primary" data-a="resume">${I.play} Pokračovat</button><button class="btn" data-a="discardActive">Zahodit</button></div></section>`;
-  }
-
-  h += `<section class="card hero">
-    <div class="eyebrow">${tplKey === nextKey ? 'Další na řadě' : 'Vybraný trénink'}</div>
-    <div class="hero-row"><div><div class="hero-title">${tpl.name}</div><div class="muted">${tpl.focus}</div></div>
-      <div class="seg">${ROTATION.map((k) => `<button class="${k === tplKey ? 'on' : ''}" data-a="pickTpl" data-k="${k}">${k}</button>`).join('')}</div></div>
-    <div class="label">Kde jsi?</div>
-    <div class="chips">${state.locations.map((l) => `<button class="chip ${l.id === loc.id ? 'on' : ''}" data-a="pickLoc" data-id="${l.id}">${esc(l.name)}</button>`).join('')}</div>
-    <ol class="plan-list">${items.map((it) => `<li><span>${esc(EX[it.exId].name)}</span><span class="muted">${planLabel(it)}</span></li>`).join('')}</ol>
-    <div class="muted small">≈ ${estimateMin(items)} min · ${items.length} ${plural(items.length, 'položka', 'položky', 'položek')}</div>
-    <button class="btn primary big" data-a="start" ${a ? 'disabled' : ''}>${I.play} Začít trénink</button>
-  </section>`;
-
-  h += `<section class="card"><div class="split"><div><div class="label tight">Tento týden</div><b class="big-num">${wc}</b> <span class="muted">z ${goal} tréninků</span></div>
-    <div class="week-dots">${Array.from({ length: Math.max(goal, wc) }, (_, i) => `<i class="${i < wc ? 'on' : ''}"></i>`).join('')}</div></div>
-    ${last ? `<div class="small muted mt">Naposledy: ${fmtDay(last.start)} · ${TEMPLATES[last.tpl]?.name || ''} · ${esc(last.locName)}</div>` : ''}</section>`;
+  h += `<div class="tiles">${state.locations.map((l) => {
+    const mins = estimateMin(buildPlan(state, tplKey, l.id));
+    const last = state.workouts.find((w) => w.locId === l.id);
+    return `<button class="tile" data-a="openLoc" data-id="${l.id}">
+      <span class="tile-ic">${locIcon(l)}</span>
+      <span class="tile-go">${I.right}</span>
+      <span class="tile-txt"><span class="tile-name">${esc(l.name)}</span>
+        <span class="tile-sub">${TEMPLATES[tplKey].name} · ≈ ${mins} min</span>
+        ${last ? `<span class="tile-sub">Naposledy ${fmtDay(last.start)}</span>` : ''}</span>
+    </button>`;
+  }).join('')}</div>`;
   return h;
+}
+
+// Plán tréninku pro vybrané místo.
+function viewPlan() {
+  const nextKey = ROTATION[state.nextIdx % ROTATION.length];
+  const tplKey = ui.chosenTpl || nextKey;
+  const tpl = TEMPLATES[tplKey];
+  const loc = getLoc(state, ui.homeLoc);
+  const items = buildPlan(state, tplKey, loc.id);
+  const a = state.active;
+
+  return `<button class="back" data-a="backHome">${I.left} Kam jdeš cvičit</button>
+    <header class="top"><h1>${esc(loc.name)}</h1></header>
+    ${resumeCard()}
+    <section class="card hero">
+      <div class="eyebrow">${tplKey === nextKey ? 'Další na řadě' : 'Vybraný trénink'}</div>
+      <div class="hero-row"><div><div class="hero-title">${tpl.name}</div><div class="muted">${tpl.focus}</div></div>
+        <div class="seg">${ROTATION.map((k) => `<button class="${k === tplKey ? 'on' : ''}" data-a="pickTpl" data-k="${k}">${k}</button>`).join('')}</div></div>
+      <ol class="plan-list">${items.map((it) => `<li><span>${esc(EX[it.exId].name)}</span><span class="muted">${planLabel(it)}</span></li>`).join('')}</ol>
+      <div class="muted small">≈ ${estimateMin(items)} min · ${items.length} ${plural(items.length, 'položka', 'položky', 'položek')}</div>
+      <button class="btn primary big" data-a="start" ${a ? 'disabled' : ''}>${I.play} Začít trénink</button>
+    </section>`;
+}
+
+// Kolik tréninků tento týden (v Historii).
+function weekCard() {
+  const wc = weekCount(state);
+  const goal = state.settings.weeklyGoal;
+  return `<section class="card"><div class="split"><div><div class="label tight">Tento týden</div><b class="big-num">${wc}</b> <span class="muted">z ${goal} tréninků</span></div>
+    <div class="week-dots">${Array.from({ length: Math.max(goal, wc) }, (_, i) => `<i class="${i < wc ? 'on' : ''}"></i>`).join('')}</div></div></section>`;
 }
 
 function exNotes(ex) {
@@ -475,7 +505,7 @@ function viewFinish() {
 }
 
 function viewHistory() {
-  let h = `<header class="top"><h1>Historie</h1></header>`;
+  let h = `<header class="top"><h1>Historie</h1></header>${weekCard()}`;
   if (!state.workouts.length) return h + `<section class="card muted">Zatím tu nic není. Každý uložený trénink se objeví tady.</section>`;
   let month = '';
   for (const w of state.workouts) {
@@ -707,9 +737,10 @@ const confirmSheet = (title, text, okLabel, ok, danger = true) => {
 
 // ---------- akce ----------
 const actions = {
-  nav(el) { ui.tab = el.dataset.tab; ui.historyId = null; render(); window.scrollTo(0, 0); },
+  nav(el) { ui.tab = el.dataset.tab; ui.historyId = null; ui.homeLoc = null; render(); window.scrollTo(0, 0); },
   pickTpl(el) { ui.chosenTpl = el.dataset.k; render(); },
-  pickLoc(el) { state.lastLocId = el.dataset.id; save(); render(); },
+  openLoc(el) { state.lastLocId = el.dataset.id; ui.homeLoc = el.dataset.id; save(); render(); window.scrollTo(0, 0); },
+  backHome() { ui.homeLoc = null; render(); window.scrollTo(0, 0); },
   start() { startWorkout(); },
   resume() { ui.view = 'workout'; unlockAudio(); unlockSpeech(); keepAwake(true); render(); window.scrollTo(0, 0); },
   discardActive() { confirmSheet('Zahodit rozdělaný trénink?', 'Odcvičené série se neuloží.', 'Zahodit', discardWorkout); },
@@ -815,7 +846,7 @@ const actions = {
   endOpen() { ui.sheet = { type: 'end' }; render(); },
   endSave() { finishWorkout(); },
   endDiscard() { confirmSheet('Opravdu zahodit?', 'Odcvičené série se neuloží.', 'Zahodit trénink', discardWorkout); },
-  finishClose() { ui.view = 'tabs'; ui.tab = 'home'; render(); window.scrollTo(0, 0); },
+  finishClose() { ui.view = 'tabs'; ui.tab = 'home'; ui.homeLoc = null; render(); window.scrollTo(0, 0); },
   closeSheet() { ui.sheet = null; render(); },
   sheetBg(el, e) { if (e.target === el) { ui.sheet = null; render(); } },
   confirmOk() { const fn = ui.sheet?.ok; ui.sheet = null; fn?.(); render(); },
