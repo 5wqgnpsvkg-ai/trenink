@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import { unlockAudio, unlockSpeech, tick, finalBeep, speak, keepAwake } from './audio.js';
 
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.4.3';
 const IMG_CACHE = 'trenink-img-v1';
 
 const ui = {
@@ -292,7 +292,9 @@ function render() {
 function viewTabs() {
   const views = { home: viewHome, history: ui.historyId ? viewHistoryDetail : viewHistory, body: viewBody, settings: viewSettings };
   const tab = (id, label, icon) => `<button class="${ui.tab === id ? 'on' : ''}" data-a="nav" data-tab="${id}">${icon}<span>${label}</span></button>`;
-  return `<div class="page">${views[ui.tab]()}</div>
+  // Nová verze: hláška nahoře na každé záložce, ať ji člověk nepřehlédne.
+  const upd = ui.update ? `<section class="card notice"><b>Je tu nová verze aplikace.</b><button class="btn primary" data-a="applyUpdate">Aktualizovat</button></section>` : '';
+  return `<div class="page">${upd}${views[ui.tab]()}</div>
   <nav class="tabbar">${tab('home', 'Trénink', I.dumbbell)}${tab('history', 'Historie', I.list)}${tab('body', 'Tělo', I.body)}${tab('settings', 'Nastavení', I.sliders)}</nav>`;
 }
 
@@ -320,7 +322,6 @@ function viewHome() {
 
   let h = `<header class="top"><h1>Kam jdeš cvičit?</h1><div class="sub">${new Date().toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' })}</div></header>`;
 
-  if (ui.update) h += `<section class="card notice"><b>Je tu nová verze aplikace.</b><button class="btn primary" data-a="applyUpdate">Aktualizovat</button></section>`;
   if (isIOS && !standalone && !state.settings.installHintHidden)
     h += `<section class="card notice"><div><b>Přidej si aplikaci na plochu</b><div class="small muted">V Safari ťukni na <b>Sdílet</b> (čtverec se šipkou) → <b>Přidat na plochu</b>. Pak poběží jako normální aplikace i offline.</div></div><button class="icon-btn" data-a="hideInstall" aria-label="Skrýt">${I.x}</button></section>`;
   h += resumeCard();
@@ -1078,7 +1079,7 @@ setInterval(loop, 250);
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 if ('serviceWorker' in navigator && (!isLocal || location.search.includes('sw=1'))) {
   navigator.serviceWorker.register('./sw.js').then((reg) => {
-    const offer = (w) => { ui.update = w; if (ui.view === 'tabs' && ui.tab === 'home') render(); };
+    const offer = (w) => { ui.update = w; if (ui.view === 'tabs') render(); };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;

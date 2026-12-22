@@ -1,5 +1,5 @@
 // Service worker: aplikace funguje i bez signálu (posilovna ve sklepě).
-const VERSION = 'trenink-0.4.2';
+const VERSION = 'trenink-0.4.3';
 const IMG_CACHE = 'trenink-img-v1'; // obrázky cviků – při aktualizaci aplikace se nemažou
 const ASSETS = [
   './',
