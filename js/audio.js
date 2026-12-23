@@ -39,6 +39,8 @@ function tone(freq, dur, vol = 0.6, delay = 0) {
 
 export const tick = () => tone(660, 0.09, 0.4);
 export const finalBeep = () => { tone(880, 0.14); tone(1320, 0.4, 0.7, 0.16); };
+// Začátek cviku po přípravném odpočtu: dvě krátká vysoká pípnutí (jinak než konec).
+export const startBeep = () => { tone(1175, 0.1, 0.6); tone(1175, 0.22, 0.7, 0.14); };
 
 let csVoice = null;
 function findVoice() {

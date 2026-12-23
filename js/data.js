@@ -7,9 +7,12 @@
 //   inc: krok přidávání váhy (kg)
 //   machine: váhy se liší podle posilovny → historie se vede zvlášť pro každé místo
 //   perHand: váha je na jednu jednoručku; perSide: opakování na každou stranu
-//   rest: pauza mezi sériemi (s)
+//   side: u perSide co je „strana“ ('ruka' | 'noha' | 'strana'); alt: strany se střídají v rámci série
+//   blocks: rozcvička po stanovištích (viz níže)
+//   rest: pauza mezi sériemi (s); v tréninku se omezí na MAX_REST (engine.js, 60 s)
 //   sh / bk: zátěž ramene / kříže  0 = šetrné, 1 = opatrně (jen bez bolesti), 2 = při omezení vyřadit
-//   cues: body k technice; yt: hledání videa; img: [výchozí, konečná poloha] nebo null
+//   cues: body k technice; yt: hledání videa
+//   anim: kreslená animace (klíč z ANIMS); když chybí, doplní se id cviku (animace v anim-cviky.js)
 //   quiet: tichá varianta bez skákání (tlačítko „Bez skákání“, např. když se cvičí v patře)
 
 // Vybavení. Nová věc = přidat sem řádek + cviky, které ji mají v `req`.
@@ -49,27 +52,59 @@ export const PATTERNS = {
 
 const BREATH = 'Při námaze vydechuj, nezadržuj dech.';
 
-// Kroky rozcvičky: t = text, img = obrázek z img/ (bez -0/-1), f = který snímek ukázat v náhledu, note = poznámka k obrázku.
-const W_ARMS = { t: '10× kroužení pažemi (jen v bezbolestném rozsahu)', img: 'Arm_Circles', f: 1 };
-const W_EXTROT = { t: '10× zevní rotace bez zátěže (loket u těla)', img: 'External_Rotation_with_Band', f: 1, note: 'Na obrázku s gumou, v rozcvičce ji nepotřebuješ.' };
-const W_BRIDGE = { t: '10× hýžďový most', img: 'Butt_Lift_Bridge', f: 1 };
-const W_SQUAT = { t: '10× dřep s vlastní vahou', img: 'Bodyweight_Squat', f: 1 };
+// ---------- Rozcvička ----------
+// Jde po stanovištích, ať se zbytečně nepřechází: zahřátí (pás / švihadlo / chůze) → podložka → ve stoje.
+// Na podložce v pořadí poloh: leh na zádech → na boku → na čtyřech → klek, pak se člověk zvedne do stoje.
+// Bez podložky se místo bloku „Na podložce“ cvičí podobné pohyby ve stoje (blok s mat: false).
+// Krok: id, t = co dělat, d = jak (ukáže se u aktuálního kroku), img = obrázek z img/ (bez -0/-1),
+//   f = který snímek ukázat, note = poznámka k obrázku, anim = kreslená animace (místo fotky, i animace cviku),
+//   sec = časovaný krok (časovač), est = odhad v sekundách, pri: 2 = jen v delším tréninku (od 45 min)
+const S_TREAD = { id: 'tread', t: 'Chůze na pásu 5 min', d: 'První 2 minuty volně, pak svižněji. Sklon klidně 3–5 %. Zahřej se, ale nezadýchej.', anim: 'incline_walk', sec: 300 };
+const S_ROPE = { id: 'rope', t: 'Švihadlo 2 min, lehce', d: 'Nízko a měkce na špičkách, klidně s krátkými pauzami.', anim: 'rope_intervals', sec: 120 };
+const S_MARCH = { id: 'march', t: 'Chůze na místě 2 min', d: 'Postupně zvedej kolena výš a přidej paže.', anim: 'march', sec: 120 };
+
+const W_MAT = [
+  { id: 'pelvic_tilt', t: 'Houpání pánve vleže, 10×', d: 'Leh na zádech, kolena pokrčená. Pomalu přitlač bedra k podložce a zase povol. Malý pohyb, nic nesmí bolet.', anim: 'pelvic_tilt', est: 30, pri: 2 },
+  { id: 'bridge', t: 'Hýžďový most, 10×', d: 'Leh na zádech, chodidla blízko hýždí. Tlač přes paty, nahoře 2 s zatni hýždě. Bedra neprohýbej.', anim: 'glute_bridge', est: 40 },
+  { id: 'open_book', t: 'Otevírání knihy na boku, 6× na každou stranu', d: 'Leh na boku, kolena pokrčená před sebou, paže natažené před hrudníkem. Horní paži přenes obloukem na druhou stranu a sleduj ji pohledem. Kolena zůstávají u sebe. Paži veď jen tam, kam rameno pustí bez bolesti.', anim: 'open_book', est: 50 },
+  { id: 'cat_cow', t: 'Kočka a kráva na čtyřech, 8×', d: 'Dlaně pod rameny, kolena pod kyčlemi. S výdechem vyhrb záda, s nádechem je jemně prohni. Plynule, bez bolesti v kříži.', anim: 'cat_cow', est: 30 },
+  { id: 'rock_back', t: 'Na čtyřech zadek k patám a zpět, 8×', d: 'Dlaně zůstávají na místě. Pomalu posuň zadek k patám a vrať se. Záda drž rovná.', anim: 'rock_back', est: 30, pri: 2 },
+  { id: 'bird_dog', t: 'Bird dog, 5× na každou stranu', d: 'Na čtyřech natáhni opačnou ruku a nohu, 2 s podrž, vyměň. Když rameno bolí, natahuj jen nohu.', anim: 'bird_dog', est: 50, pri: 2 },
+  { id: 'hip_flexor', t: 'Protažení kyčle v kleku, 8× na každou stranu', d: 'Zadní koleno na podložce, přední chodidlo vpředu. Zatni hýždi zadní nohy a pomalu přenášej váhu dopředu a zpět. Bedra neprohýbej.', img: 'Kneeling_Hip_Flexor', f: 1, est: 50 },
+];
+const W_NOMAT = [
+  { id: 'hinge', t: 'Předklon s rovnými zády, 10×', d: 'Ruce v bok, kolena lehce pokrčená. Posuň zadek dozadu, záda drž rovná, a zase se narovnej. Jen do mírného tahu v zadní straně stehen.', anim: 'hinge', est: 35 },
+  { id: 'cat_cow_st', t: 'Kočka a kráva ve stoje, 8×', d: 'Mírný podřep, dlaně na stehnech nad koleny. S výdechem vyhrb záda, s nádechem je jemně prohni.', anim: 'cat_cow_st', est: 30 },
+  { id: 'trunk_rot', t: 'Rotace trupu, 8× na každou stranu', d: 'Ruce v bok, pánev zůstává čelem dopředu, otáčí se jen trup. Pomalu, v pohodlném rozsahu.', img: 'Middle_Back_Stretch', f: 1, est: 40 },
+  { id: 'knee_hug', t: 'Přitažení kolene k hrudníku ve stoje, 5× každá noha', d: 'Volnou rukou se klidně přidrž. Koleno přitáhni, 1–2 s podrž a vyměň nohy.', anim: 'knee_hug', est: 40, pri: 2 },
+  { id: 'hip_flexor_st', t: 'Protažení kyčle ve výpadu, 8× na každou stranu', d: 'Velký krok vpřed, zadní pata nahoře. Zatni hýždi zadní nohy a pomalu přenášej váhu dopředu a zpět. Bedra neprohýbej.', img: 'Standing_Hip_Flexors', f: 1, est: 50 },
+];
+const W_STAND = [
+  { id: 'arms', t: 'Kroužení pažemi, 10× vpřed a 10× vzad', d: 'Jen v rozsahu, kde rameno nebolí.', img: 'Arm_Circles', f: 1, est: 30 },
+  { id: 'ext_rot', t: 'Zevní rotace bez zátěže, 10×', d: 'Loket přitisknutý k boku, předloktí otáčej ven jako dveře na pantu.', img: 'External_Rotation_with_Band', f: 1, note: 'Na obrázku s gumou, v rozcvičce ji nepotřebuješ.', est: 25 },
+  { id: 'swing_fb', t: 'Švihy nohou vpřed a vzad, 10× každá noha', d: 'Přidrž se stojanu nebo zdi. Švihej uvolněně, rozsah postupně zvětšuj, trup drž rovně.', img: 'Front_Leg_Raises', f: 0, est: 40 },
+  { id: 'swing_side', t: 'Švihy nohou do stran, 10× každá noha', d: 'Jednou rukou se přidrž. Noha švihá do strany a zpátky před druhou nohu, rozsah postupně zvětšuj.', img: 'Side_Leg_Raises', f: 1, est: 40, pri: 2 },
+  { id: 'squat', t: 'Dřep s vlastní vahou, 10× pomalu', d: 'Paty na zemi, kolena ve směru špiček, jen do pohodlné hloubky.', anim: 'bw_squat', est: 35 },
+  { id: 'lunge', t: 'Výpady vzad, 5× každá noha', d: 'Krok vzad, zadní koleno jemně ke zemi, trup vzpřímený.', anim: 'reverse_lunge_bw', est: 40, pri: 2 },
+];
+const warmBlocks = (st, first) => [
+  { st, steps: [first] },
+  { st: 'Na podložce', mat: true, steps: W_MAT },
+  { st: 'Ve stoje místo podložky', mat: false, steps: W_NOMAT },
+  { st: 'Ve stoje', steps: W_STAND },
+];
 
 export const EXERCISES = [
   // ---------- Rozcvička ----------
-  { id: 'warmup_gym', name: 'Rozcvička', p: 'warmup', req: ['treadmill'], load: 'duration', duration: 360,
-    steps: [{ t: '3 min chůze na pásu nebo kolo, lehké tempo', img: 'Walking_Treadmill', f: 0 }, W_ARMS, W_EXTROT, W_BRIDGE, W_SQUAT],
-    cues: [], yt: '' },
-  { id: 'warmup_rope', name: 'Rozcvička', p: 'warmup', req: ['jump_rope'], load: 'duration', duration: 240, quiet: 'warmup_bw',
-    steps: [{ t: '2 min lehce švihadlo', img: 'Rope_Jumping', f: 1 }, W_ARMS, W_EXTROT, W_BRIDGE, W_SQUAT],
-    cues: [], yt: '' },
-  { id: 'warmup_bw', name: 'Rozcvička', p: 'warmup', req: [], load: 'duration', duration: 240,
-    steps: [{ t: '2 min chůze na místě, postupně zvedej kolena', img: 'Fast_Skipping', f: 1, note: 'Na obrázku poskoky, ty jen choď na místě a zvedej kolena.' }, W_ARMS, W_EXTROT, W_BRIDGE, W_SQUAT],
-    cues: [], yt: '' },
+  { id: 'warmup_gym', name: 'Rozcvička', p: 'warmup', req: ['treadmill'], load: 'duration', blocks: warmBlocks('Pás', S_TREAD), cues: [], yt: '' },
+  // Doma je první volba chůze na místě (22. 12.: ne švihadlo); švihadlo je pod „Vyměnit“.
+  { id: 'warmup_bw', name: 'Rozcvička', p: 'warmup', req: [], load: 'duration', blocks: warmBlocks('Zahřátí', S_MARCH), cues: [], yt: '' },
+  { id: 'warmup_rope', name: 'Rozcvička', p: 'warmup', req: ['jump_rope'], load: 'duration', quiet: 'warmup_bw', blocks: warmBlocks('Zahřátí', S_ROPE), cues: [], yt: '' },
 
   // ---------- Dřep ----------
-  { id: 'leg_press', name: 'Legpress', p: 'squat', req: ['machines'], load: 'weight', machine: true, inc: 5, reps: [10, 15], rest: 120, sh: 0, bk: 0,
-    cues: ['Chodidla na šířku ramen, uprostřed plotny', 'Kolena míří ve směru špiček', 'Spouštěj jen tak hluboko, aby se bedra neodlepila od opěradla', 'Nahoře kolena úplně nepropínej'],
+  // bk: 1 od 22. 12. 2026: při legpressu bolela dolní záda → při omezení „Kříž“ až za goblet dřepem.
+  { id: 'leg_press', name: 'Legpress', p: 'squat', req: ['machines'], load: 'weight', machine: true, inc: 5, reps: [10, 15], rest: 120, sh: 0, bk: 1,
+    cues: ['Bedra i pánev celou dobu přitisknuté k opěradlu. Dole se pánev nesmí podsadit ani odlepit.', 'Spouštěj jen do hloubky, kde to platí. Raději menší rozsah.', 'Chodidla na šířku ramen, spíš výš na plotně', 'Kolena míří ve směru špiček, nahoře je úplně nepropínej', 'Když se ozve kříž, přestaň a dej „Bolí to“'],
     yt: 'leg press proper form' },
   { id: 'goblet_squat', name: 'Goblet dřep s jednoručkou', p: 'squat', req: ['db'], load: 'weight', inc: 2, reps: [8, 12], rest: 120, sh: 0, bk: 0,
     cues: ['Jednoručku drž svisle u hrudníku', 'Hrudník nahoru, záda rovná', 'Kolena tlač ven nad špičky', 'Jdi do hloubky, kde udržíš rovná záda'],
@@ -92,7 +127,7 @@ export const EXERCISES = [
     cues: ['Tlač přes paty', 'Nahoře 1–2 s zatni hýždě', 'Brada mírně k hrudníku, nepřehýbej bedra'],
     yt: 'hip thrust machine form' },
   { id: 'leg_curl', name: 'Zakopávání na stroji', p: 'hinge', req: ['machines'], load: 'weight', machine: true, inc: 5, reps: [10, 15], rest: 75, sh: 0, bk: 0,
-    cues: ['Osa kolene v ose stroje', 'Pánev drž přitisknutou k sedáku', 'Zpět pomalu (2–3 s)'],
+    cues: ['Osa kolene v ose otáčení stroje', 'Válec nastav těsně nad paty (kolem Achillovky), ne na lýtka', 'Špičky přitáhni k holením a tak je drž, lýtka se pak zapojí méně', 'Pánev drž přitisknutou k lavici, nezvedej ji', 'Raději menší váha, zpět pomalu (2–3 s)'],
     yt: 'leg curl machine proper form' },
   { id: 'hip_thrust_bb', name: 'Hip thrust s osou', p: 'hinge', req: ['barbell', 'bench'], load: 'weight', inc: 5, reps: [8, 12], rest: 120, sh: 0, bk: 0,
     cues: ['Lopatkami se opři o hranu lavice', 'Osu podlož podložkou nebo ručníkem', 'Nahoře tělo rovně jako stůl, zatni hýždě', 'Brada k hrudníku, nepřehýbej bedra'],
@@ -146,15 +181,16 @@ export const EXERCISES = [
     yt: 'reverse lunge bodyweight form' },
 
   // ---------- Tlak na hrudník ----------
-  { id: 'chest_press_machine', name: 'Tlak na hrudník na stroji', p: 'push_h', req: ['machines'], load: 'weight', machine: true, inc: 5, reps: [8, 12], rest: 90, sh: 0, bk: 0,
-    cues: ['Madla ve výšce středu hrudníku', 'Jde-li to, zvol neutrální úchop (dlaně k sobě)', 'Lopatky stažené k sobě a dolů', 'Lokty asi 45° od těla, ne do stran'],
+  // Od 22. 12. 2026: na stroji bolelo rameno → stroj sh: 1 a jako první volba tlak vleže na zemi (podlaha hlídá rozsah).
+  { id: 'chest_press_machine', name: 'Tlak na hrudník na stroji', p: 'push_h', req: ['machines'], load: 'weight', machine: true, inc: 5, reps: [8, 12], rest: 90, sh: 1, bk: 0,
+    cues: ['Sedák nastav tak, aby madla byla ve výšce spodní části hrudníku, ne u ramen', 'Výchozí poloha madel před hrudníkem: lokty nesmí jít za záda (má-li stroj nastavení rozsahu, zkrať ho)', 'Neutrální úchop (dlaně k sobě), lokty asi 45° od těla', 'Lopatky stažené k sobě a dolů', 'Malá váha a jen v rozsahu bez bolesti'],
     yt: 'chest press machine proper form' },
-  { id: 'db_bench_neutral', name: 'Tlak s jednoručkami na lavici (dlaně k sobě)', p: 'push_h', req: ['db', 'bench'], load: 'weight', perHand: true, inc: 2, reps: [8, 12], rest: 90, sh: 0, bk: 0,
-    cues: ['Dlaně k sobě, lokty podél těla', 'Lopatky stažené, chodidla pevně na zemi', 'Spouštěj pomalu, jen do bezbolestné hloubky'],
-    yt: 'neutral grip dumbbell bench press' },
   { id: 'db_floor_press', name: 'Tlak s jednoručkami vleže na zemi (dlaně k sobě)', p: 'push_h', req: ['db'], load: 'weight', perHand: true, inc: 2, reps: [8, 12], rest: 90, sh: 0, bk: 0,
     cues: ['Leh na zádech, kolena pokrčená, chodidla na zemi', 'Dlaně k sobě, lokty asi 45° od těla', 'Spouštěj, dokud se lokty lehce nedotknou země. Podlaha hlídá rozsah a šetří rameno.', 'Nahoru plynule, dolů pomalu'],
     yt: '' },
+  { id: 'db_bench_neutral', name: 'Tlak s jednoručkami na lavici (dlaně k sobě)', p: 'push_h', req: ['db', 'bench'], load: 'weight', perHand: true, inc: 2, reps: [8, 12], rest: 90, sh: 0, bk: 0,
+    cues: ['Dlaně k sobě, lokty podél těla', 'Lopatky stažené, chodidla pevně na zemi', 'Spouštěj pomalu, jen do bezbolestné hloubky (lokty ne pod úroveň lavice)'],
+    yt: 'neutral grip dumbbell bench press' },
   { id: 'bb_bench', name: 'Bench press s osou', p: 'push_h', req: ['barbell', 'bench'], load: 'weight', inc: 2.5, reps: [6, 10], rest: 120, sh: 1, bk: 0,
     cues: ['Úchop o něco širší než ramena', 'Lopatky stažené, chodidla na zemi', 'Osu spouštěj ke spodní části hrudníku', 'Lokty ne do stran'],
     yt: 'bench press proper form' },
@@ -285,127 +321,59 @@ export const EXERCISES = [
   { id: 'bike_intervals', name: 'Kolo / orbitrek – intervaly', p: 'cardio', req: ['cardio_machine'], load: 'duration', duration: 600,
     steps: ['2 min rozjezd', '6× (30 s svižně + 60 s volně)', '2 min vyjetí'],
     cues: [], yt: '' },
+  // Bez pásu a kola je první volba chůze na místě, švihadlo je pod „Vyměnit“ (stejně jako u rozcvičky).
+  { id: 'march_intervals', name: 'Chůze na místě s vysokými koleny', p: 'cardio', req: [], load: 'duration', duration: 300, anim: 'march',
+    steps: ['8× (30 s rychle + 30 s volně)', 'Bez skákání, šetrné ke kloubům'],
+    cues: [], yt: '' },
   { id: 'rope_intervals', name: 'Švihadlo – intervaly', p: 'cardio', req: ['jump_rope'], load: 'duration', duration: 300, quiet: 'march_intervals',
     steps: ['8× (30 s skákání + 30 s pauza)', 'Skákej nízko a měkce na špičkách', 'Když bolí kolena nebo lýtka nebo nemůžeš skákat, klepni na „Bez skákání“'],
     cues: [], yt: '' },
-  { id: 'march_intervals', name: 'Chůze na místě s vysokými koleny', p: 'cardio', req: [], load: 'duration', duration: 300,
-    steps: ['8× (30 s rychle + 30 s volně)', 'Bez skákání, šetrné ke kloubům'],
-    cues: [], yt: '' },
 ];
 
-// Obrázky výchozí a konečné polohy: free-exercise-db (github.com/yuhonas/free-exercise-db), licence Unlicense.
-// Soubory: img/<název>-0.jpg a img/<název>-1.jpg
-const IMAGES = {
-  leg_press: 'Leg_Press',
-  goblet_squat: 'Goblet_Squat',
-  leg_extension: 'Leg_Extensions',
-  bw_squat: 'Bodyweight_Squat',
-  band_squat: 'Squats_-_With_Bands',
-  hip_thrust_machine: 'Barbell_Hip_Thrust',
-  leg_curl: 'Lying_Leg_Curls',
-  hip_thrust_bb: 'Barbell_Hip_Thrust',
-  db_rdl: 'Stiff-Legged_Dumbbell_Deadlift',
-  back_ext: 'Hyperextensions_Back_Extensions',
-  glute_bridge: 'Butt_Lift_Bridge',
-  single_glute_bridge: 'Single_Leg_Glute_Bridge',
-  band_glute_bridge: 'Butt_Lift_Bridge',
-  db_reverse_lunge: 'Dumbbell_Rear_Lunge',
-  db_step_up: 'Dumbbell_Step_Ups',
-  split_squat_bw: 'One_Leg_Barbell_Squat',
-  reverse_lunge_bw: 'Dumbbell_Rear_Lunge',
-  chest_press_machine: 'Leverage_Chest_Press',
-  db_bench_neutral: 'Dumbbell_Bench_Press_with_Neutral_Grip',
-  bb_bench: 'Barbell_Bench_Press_-_Medium_Grip',
-  band_press: 'Standing_Cable_Chest_Press',
-  incline_pushup: 'Incline_Push-Up',
-  pushup: 'Pushups',
-  cable_row: 'Seated_Cable_Rows',
-  chest_supported_row: 'Leverage_Iso_Row',
-  db_row: 'One-Arm_Dumbbell_Row',
-  band_row: 'Seated_Cable_Rows',
-  door_row: 'Inverted_Row_with_Straps',
-  lat_pulldown: 'V-Bar_Pulldown',
-  band_pulldown: 'V-Bar_Pulldown',
-  cable_ext_rot: 'External_Rotation_with_Cable',
-  band_ext_rot: 'External_Rotation_with_Band',
-  side_ext_rot: 'External_Rotation',
-  face_pull: 'Face_Pull',
-  reverse_fly_machine: 'Reverse_Machine_Flyes',
-  band_pull_apart: 'Band_Pull_Apart',
-  light_rear_fly: 'Seated_Bent-Over_Rear_Delt_Raise',
-  db_hammer_curl: 'Hammer_Curls',
-  cable_curl: 'Standing_Biceps_Cable_Curl',
-  band_curl: 'Dumbbell_Bicep_Curl',
-  light_hammer_curl: 'Hammer_Curls',
-  cable_pushdown: 'Triceps_Pushdown',
-  band_pushdown: 'Triceps_Pushdown',
-  light_kickback: 'Tricep_Dumbbell_Kickback',
-  plank: 'Plank',
-  pallof_cable: 'Pallof_Press',
-  pallof_band: 'Pallof_Press',
-  dead_bug: 'Dead_Bug',
-  side_plank: 'Side_Bridge',
-  kb_goblet_squat: 'Goblet_Squat',
-  db_hip_thrust: 'Barbell_Hip_Thrust',
-  db_glute_bridge: 'Butt_Lift_Bridge',
-  mini_band_bridge: 'Butt_Lift_Bridge',
-  db_floor_press: 'Dumbbell_Floor_Press',
-  kb_row: 'One-Arm_Dumbbell_Row',
-  trx_row: 'Inverted_Row_with_Straps',
-  kb_deadlift: 'Sumo_Deadlift',
-  kb_swing: 'One-Arm_Kettlebell_Swings',
-  monster_walk: 'Monster_Walk',
-  chin_up_band: 'Band_Assisted_Pull-Up',
-  chin_up: 'Chin-Up',
-  hanging_knee_raise: 'Hanging_Leg_Raise',
-  // Bird_Dog-0 = free-exercise-db „Hip_Circles_prone“ (vzpor na kolenou);
-  // Bird_Dog-1 = Pexels, foto 20860617, autor Funkcinės Terapijos Centras, licence Pexels (zdarma, úpravy povoleny), zmenšeno.
-  bird_dog: 'Bird_Dog',
-  incline_walk: 'Walking_Treadmill',
-  bike_intervals: 'Bicycling_Stationary',
-  rope_intervals: 'Rope_Jumping',
-  march_intervals: 'Fast_Skipping',
-};
+// Cviky mají místo fotek kreslené animace (anim-cviky.js, klíč = id cviku, viz `e.anim` níže).
+// Fotky zůstaly jen u některých kroků rozcvičky (pole `img` u kroku): free-exercise-db
+// (github.com/yuhonas/free-exercise-db), licence Unlicense. Soubory: img/<název>-0.jpg a img/<název>-1.jpg
 
-// Kde obrázek ukazuje jiné vybavení než cvik v aplikaci.
-const IMAGE_NOTES = {
-  goblet_squat: 'Na obrázku s kettlebellem, s jednoručkou je to stejné.',
-  hip_thrust_machine: 'Na obrázku s osou, na stroji je pohyb stejný.',
-  band_glute_bridge: 'Na obrázku bez gumy, gumu si přetáhni přes boky.',
-  split_squat_bw: 'Na obrázku s osou, ty cvičíš bez zátěže se zadní nohou na židli.',
-  reverse_lunge_bw: 'Na obrázku s jednoručkami, bez nich je pohyb stejný.',
-  band_press: 'Na obrázku s kladkou, s gumou je pohyb stejný.',
-  band_row: 'Na obrázku s kladkou, s gumou kolem chodidel je pohyb stejný.',
-  door_row: 'Na obrázku s popruhy, místo nich použij ručník přes kliky dveří.',
-  band_pulldown: 'Na obrázku s kladkou, s gumou je pohyb stejný.',
-  band_curl: 'Na obrázku s jednoručkami, s gumou pod chodidly je pohyb stejný.',
-  band_pushdown: 'Na obrázku s kladkou, s gumou je pohyb stejný.',
-  pallof_band: 'Na obrázku s kladkou, s gumou je pohyb stejný.',
-  dead_bug: 'Na obrázku se natahuje i ruka, ty nech ruce mířit ke stropu.',
-  db_hip_thrust: 'Na obrázku s osou, ty máš jednoručku na bocích.',
-  db_glute_bridge: 'Na obrázku bez zátěže, jednoručku si polož přes boky.',
-  mini_band_bridge: 'Na obrázku bez gumy, minigumu si dej nad kolena.',
-  kb_row: 'Na obrázku s jednoručkou, s kettlebellem je pohyb stejný.',
-  kb_deadlift: 'Na obrázku s osou, ty držíš kettlebell mezi chodidly.',
-  kb_swing: 'Na obrázku jednoruč, ty drž kettlebell oběma rukama.',
-  chin_up_band: 'Na obrázku nadhmatem, ty chytni podhmatem na šířku ramen.',
-  incline_walk: 'Na obrázku po rovině, ty si nastav sklon 8–12 %.',
-  bike_intervals: 'Stejně to platí pro orbitrek nebo veslo.',
-  march_intervals: 'Na obrázku poskoky, ty jen rychle choď na místě a zvedej kolena.',
+// Jednostranné cviky (perSide): co je „strana“. alt = strany se v sérii střídají (jinak nejdřív jedna, pak druhá).
+const SIDES = {
+  single_glute_bridge: 'noha', db_reverse_lunge: 'noha', db_step_up: 'noha', split_squat_bw: 'noha', reverse_lunge_bw: 'noha',
+  monster_walk: 'strana',
+  db_row: 'ruka', kb_row: 'ruka', cable_ext_rot: 'ruka', band_ext_rot: 'ruka', side_ext_rot: 'ruka', light_kickback: 'ruka',
+  pallof_cable: 'strana', pallof_band: 'strana', dead_bug: 'strana', bird_dog: 'strana', side_plank: 'strana',
 };
+const ALT_SIDES = ['dead_bug', 'bird_dog'];
+
+// „na každou ruku / nohu / stranu“
+const SIDE_ACC = { ruka: 'ruku', noha: 'nohu', strana: 'stranu' };
+export const sideAcc = (ex) => SIDE_ACC[ex.side] || 'stranu';
+// Jak se jednostranný cvik cvičí, jednou větou.
+export function sideHow(ex) {
+  if (!ex.perSide) return '';
+  const u = ex.load === 'time' ? 's' : 'opak.';
+  const r = `${ex.reps[0]}–${ex.reps[1]} ${u}`;
+  if (ex.alt) return `1 série = ${r} na každou stranu, střídavě. Pauza až po sérii.`;
+  const one = { ruka: 'jednou rukou', noha: 'jednou nohou', strana: 'na jednu stranu' }[ex.side] || 'na jednu stranu';
+  const two = { ruka: 'druhou', noha: 'druhou', strana: 'na druhou' }[ex.side] || 'na druhou';
+  return `1 série = ${r} ${one}, hned potom ${r} ${two}. Pauza až po obou.`;
+}
 
 const pair = (f) => [`img/${f}-0.jpg`, `img/${f}-1.jpg`];
-const STEP_IMAGES = EXERCISES.flatMap((e) => (e.steps || []).map((s) => s.img).filter(Boolean));
-export const IMAGE_FILES = [...new Set([...Object.values(IMAGES), ...STEP_IMAGES])].flatMap(pair);
+const allSteps = (e) => [...(e.steps || []), ...(e.blocks || []).flatMap((b) => b.steps)];
+const STEP_IMAGES = EXERCISES.flatMap((e) => allSteps(e).map((s) => s.img).filter(Boolean));
+export const IMAGE_FILES = [...new Set(STEP_IMAGES)].flatMap(pair);
+
+// Krok rozcvičky / kardia: text nebo { t, img } → vždy objekt, obrázky jako cesty.
+const normStep = (s) => (typeof s === 'string' ? { t: s } : { ...s, imgs: s.img ? pair(s.img) : null });
 
 for (const e of EXERCISES) {
-  const f = IMAGES[e.id];
-  if (f) {
-    e.img = pair(f);
-    e.imgNote = IMAGE_NOTES[e.id] || '';
+  // Kreslená animace: každý cvik kromě rozcviček (ty mají animace a fotky u kroků) má animaci se svým id.
+  if (!e.anim && !e.blocks) e.anim = e.id;
+  if (e.steps) e.steps = e.steps.map(normStep);
+  if (e.blocks) e.blocks = e.blocks.map((b) => ({ ...b, steps: b.steps.map(normStep) }));
+  if (e.perSide) {
+    e.side = SIDES[e.id] || 'strana';
+    e.alt = ALT_SIDES.includes(e.id);
   }
-  // Kroky (rozcvička, kardio): text nebo { t, img } → vždy objekt, obrázky jako cesty.
-  if (e.steps) e.steps = e.steps.map((s) => (typeof s === 'string' ? { t: s } : { ...s, imgs: s.img ? pair(s.img) : null }));
 }
 
 export const EX = Object.fromEntries(EXERCISES.map((e) => [e.id, e]));

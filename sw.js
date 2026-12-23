@@ -1,6 +1,6 @@
 // Service worker: aplikace funguje i bez signálu (posilovna ve sklepě).
-const VERSION = 'trenink-0.4.3';
-const IMG_CACHE = 'trenink-img-v1'; // obrázky cviků – při aktualizaci aplikace se nemažou
+const VERSION = 'trenink-0.7.1';
+const IMG_CACHE = 'trenink-img-v1'; // fotky u rozcvičky – při aktualizaci aplikace se nemažou
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,9 @@ const ASSETS = [
   './js/store.js',
   './js/engine.js',
   './js/audio.js',
+  './js/export.js',
+  './js/anim.js',
+  './js/anim-cviky.js',
   // ?v=2: nová světlá ikona, ať se nevezme stará z paměti prohlížeče
   './icons/icon-180.png?v=2',
   './icons/icon-192.png?v=2',
@@ -44,7 +47,7 @@ self.addEventListener('fetch', (e) => {
       if (hit) return hit;
       return fetch(req)
         .then((res) => {
-          // obrázky cviků se uloží při prvním zobrazení
+          // fotky se uloží při prvním zobrazení
           if (res.ok && url.pathname.includes('/img/')) {
             const copy = res.clone();
             caches.open(IMG_CACHE).then((c) => c.put(req, copy));

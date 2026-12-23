@@ -1,5 +1,5 @@
 // Logika: výběr cviků podle místa a omezení, sestavení tréninku, návrh váhy.
-import { EX, EXERCISES, TEMPLATES, EQUIPMENT } from './data.js';
+import { EX, EXERCISES, TEMPLATES, EQUIPMENT, sideAcc } from './data.js';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -88,7 +88,7 @@ export function lastText(ex, last) {
 export function suggest(ex, last, n) {
   if (ex.load === 'duration') return { msg: '' };
   const [lo, hi] = ex.reps;
-  const side = ex.perSide ? ' na každou stranu' : '';
+  const side = ex.perSide ? ` na každou ${sideAcc(ex)}` : '';
   if (!last) {
     if (ex.load === 'weight')
       return { w: null, reps: fill(n, Math.round((lo + hi) / 2)), first: true,
@@ -133,29 +133,60 @@ export function suggest(ex, last, n) {
   };
 }
 
+// Kroky rozcvičky pro dané místo: s podložkou nebo bez, v kratším tréninku bez kroků s pri 2.
+export function warmSteps(st, ex, locId, mat) {
+  const loc = getLoc(st, locId);
+  const long = loc.minutes >= 45;
+  return ex.blocks
+    .filter((b) => b.mat == null || b.mat === mat)
+    .flatMap((b) => b.steps.filter((s) => long || (s.pri || 1) < 2).map((s) => ({ ...s, st: b.st })));
+}
+const stepsEst = (steps) => steps.reduce((a, s) => a + (s.sec || s.est || 30), 0);
+
+// Nastaví (nebo po přepnutí podložky přepočítá) kroky rozcvičky; hotové kroky zůstanou hotové.
+export function setWarmSteps(st, it, locId, mat) {
+  const ex = EX[it.exId];
+  const doneIds = new Set((it.steps || []).filter((s, i) => it.sd?.[i]).map((s) => s.id));
+  it.mat = mat;
+  it.steps = warmSteps(st, ex, locId, mat);
+  it.sd = it.steps.map((s) => doneIds.has(s.id));
+  const first = it.sd.indexOf(false);
+  it.si = first === -1 ? it.steps.length - 1 : first;
+  it.est = stepsEst(it.steps);
+}
+
+// Pauza mezi sériemi i před dalším cvikem nejvýš 1 min (22. 12.: 2 min byly moc). V pauze jde přidat +15 s.
+export const MAX_REST = 60;
+
 export function makeItem(st, ex, locId, opts = {}) {
   const loc = getLoc(st, locId);
-  const short = loc.minutes < 45;
   const n = ex.load === 'duration' ? 1 : opts.sets || 3;
   const key = histKey(ex, locId);
   const last = lastPerf(st, key);
   const sug = suggest(ex, last, n);
   const sets = Array.from({ length: n }, (_, i) => {
+    if (ex.blocks) return { done: false };
     if (ex.load === 'duration') return { t: ex.duration, done: false };
     if (ex.load === 'time') return { t: sug.t[i], done: false };
     return { w: ex.load === 'weight' ? sug.w : undefined, r: sug.reps[i], done: false };
   });
-  return {
+  const rest = ex.load === 'duration' ? 0 : Math.min(ex.rest, MAX_REST);
+  const it = {
     uid: uid(),
     exId: ex.id,
     key,
     p: ex.p,
-    rest: ex.load === 'duration' ? 0 : short ? Math.min(ex.rest, 60) : ex.rest,
+    rest,
+    // Předpis pro záznam a export: kolik sérií, jaký rozsah, jaká pauza.
+    plan: ex.load === 'duration' ? { sets: 1, dur: ex.duration ?? null } : { sets: n, reps: [...ex.reps], rest },
     sug: { msg: sug.msg, up: !!sug.up, first: !!sug.first, last: lastText(ex, last) },
     sets,
     sel: null,
-    timer: ex.load === 'duration' ? { left: ex.duration, endAt: null } : null,
+    note: null,
+    timer: ex.load === 'duration' && !ex.blocks ? { left: ex.duration, endAt: null, started: false } : null,
   };
+  if (ex.blocks) setWarmSteps(st, it, locId, loc.mat !== false);
+  return it;
 }
 
 function pickFor(slot, loc, st, used) {
@@ -198,6 +229,7 @@ export function estimateMin(items) {
   let s = 0;
   for (const it of items) {
     const ex = EX[it.exId];
+    if (ex.blocks) { s += it.est || 0; continue; }
     if (ex.load === 'duration') { s += ex.duration; continue; }
     const work = ex.perSide ? 70 : 40;
     s += it.sets.length * (work + it.rest) + 45;

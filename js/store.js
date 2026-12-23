@@ -12,7 +12,6 @@ export function defaults() {
       beep: true,
       voice: false,
       restrictions: { shoulder: true, back: true, bp: true },
-      weeklyGoal: 3,
       installHintHidden: false,
       theme: 'dark', // 'dark' | 'light' | 'auto' (podle telefonu)
     },
@@ -31,6 +30,7 @@ function merge(base, saved) {
   const out = { ...base, ...saved };
   out.settings = { ...base.settings, ...(saved.settings || {}) };
   out.settings.restrictions = { ...base.settings.restrictions, ...((saved.settings || {}).restrictions || {}) };
+  delete out.settings.weeklyGoal; // týdenní cíl zrušen v 0.7.1, ve starších datech a zálohách zůstal
   return out;
 }
 
